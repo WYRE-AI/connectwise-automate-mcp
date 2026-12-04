@@ -210,6 +210,10 @@ The server uses a decision tree pattern. Start by navigating to a domain:
 
 Automate 500 'Encountered unhandled exception' on scripts_execute: the server now logs the request shape (keys only, no parameter values) and Automate's response body. Credential-like values in the response body are redacted and the body is capped at 2000 characters.
 
+## Questions and support
+
+Ask a question or report a problem in the [MSP Claude Plugins issue tracker](https://github.com/WYRE-AI/msp-claude-plugins/issues).
+
 ## Development
 
 ```bash
