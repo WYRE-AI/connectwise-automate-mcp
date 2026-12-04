@@ -430,42 +430,34 @@ describe("Scripts Domain Handler", () => {
 
         expect(mockScriptsGet).toHaveBeenCalledWith(1);
         expect(mockExecuteBatch).toHaveBeenCalledWith({
-            EntityType: "Computer",
-            EntityIds: [1, 2],
-            ScriptId: 1,
-            Parameters: [{ Key: "arg1", Value: "value1" }],
-            Priority: 1,
-            OfflineActionFlags: {
-              SkipsOfflineAgents: true,
-              WakesOfflineAgents: false,
-              OnlyRunsOnOfflineAgents: false,
-            },
-            UseAgentTime: false,
-            StartDate: expect.stringMatching(/^\d{4}-/),
-            Schedule: { ScriptScheduleFrequency: { ScriptScheduleFrequencyId: 1 } },
+          EntityType: "Computer",
+          EntityIds: [1, 2],
+          ScriptId: 1,
+          Parameters: [{ Key: "arg1", Value: "value1" }],
+          Priority: 1,
+          OfflineActionFlags: {
+            SkipsOfflineAgents: true,
+            WakesOfflineAgents: false,
+          },
         });
       });
 
-      it("sends a full default ScriptExecute body when priority and flags are omitted", async () => {
+      it("sends the SDK launch request when priority and flags are omitted", async () => {
         await scriptsHandler.handleCall("cwautomate_scripts_execute", {
           script_id: 101,
           computer_ids: [99],
         });
         expect(mockScriptsGet).toHaveBeenCalledWith(101);
         expect(mockExecuteBatch).toHaveBeenCalledWith({
-            EntityType: "Computer",
-            EntityIds: [99],
-            ScriptId: 101,
-            Parameters: [],
-            Priority: 2,
-            OfflineActionFlags: {
-              SkipsOfflineAgents: false,
-              WakesOfflineAgents: false,
-              OnlyRunsOnOfflineAgents: false,
-            },
-            UseAgentTime: false,
-            StartDate: expect.stringMatching(/^\d{4}-/),
-            Schedule: { ScriptScheduleFrequency: { ScriptScheduleFrequencyId: 1 } },
+          EntityType: "Computer",
+          EntityIds: [99],
+          ScriptId: 101,
+          Parameters: [],
+          Priority: 2,
+          OfflineActionFlags: {
+            SkipsOfflineAgents: false,
+            WakesOfflineAgents: false,
+          },
         });
       });
 
@@ -615,6 +607,9 @@ describe("Scripts Domain Handler", () => {
           }),
           expect.objectContaining({ computer_id: 99, launched: true, completed: true, state: "Success" }),
         ]);
+        expect(data.summary).toContain("1 succeeded");
+        expect(data.summary).toContain("0 still running");
+        expect(data.summary).toContain("1 with unreadable history");
         expect(data.message).toContain("Do not launch the script again");
         expect(data.message).toContain("cwautomate_scripts_running");
         expect(mockExecuteBatch).toHaveBeenCalledTimes(1);
@@ -661,6 +656,8 @@ describe("Scripts Domain Handler", () => {
             poll_failure: expect.objectContaining({ status_code: 500 }),
           }),
         ]);
+        expect(data.summary).toContain("0 still running");
+        expect(data.summary).toContain("1 with unreadable history");
         expect(data.message).toContain("Do not launch the script again");
         expect(data.message).toContain("cwautomate_scripts_history");
       });
@@ -737,6 +734,59 @@ describe("Scripts Domain Handler", () => {
         expect(mockExecuteBatch).toHaveBeenCalled();
       });
 
+      it("reports a 2xx null reply on a fire-and-forget launch as an unknown outcome, not a throw", async () => {
+        mockExecuteBatch.mockReset().mockResolvedValue(null);
+
+        const result = await scriptsHandler.handleCall("cwautomate_scripts_execute", {
+          script_id: 1,
+          computer_ids: [1],
+          wait: false,
+        });
+        expect(result.isError).toBe(true);
+        const data = JSON.parse(result.content[0].text);
+        expect(data).toMatchObject({ launched: "unknown", script_id: 1, computer_ids: [1] });
+        expect(data.message).toContain("Do not launch the script again");
+        expect(mockExecuteBatch).toHaveBeenCalledTimes(1);
+      });
+
+      it("reports a 2xx null reply on a waited launch as an unknown outcome, not a throw", async () => {
+        mockExecuteBatch.mockReset().mockResolvedValue(null);
+
+        const result = await scriptsHandler.handleCall("cwautomate_scripts_execute", {
+          script_id: 1,
+          computer_ids: [1],
+        });
+        expect(result.isError).toBe(true);
+        expect(JSON.parse(result.content[0].text).launched).toBe("unknown");
+      });
+
+      it.each([
+        ["every target", [1, 2], [1, 2], "Script not launched: Automate refused every target"],
+        ["some targets", [1, 2], [2], "Script launched on 1 of 2 target(s)"],
+        ["no target", [1, 2], [], "Script launched."],
+      ])("words the fire-and-forget message by what Automate refused (%s)", async (_label, computerIds, refusedIds, expected) => {
+        mockExecuteBatch.mockReset().mockResolvedValue({
+          ContainsUnsuccessfulResults: refusedIds.length > 0,
+          ScriptResults: computerIds.map((EntityId) => ({
+            EntityId,
+            ResultDetails: refusedIds.includes(EntityId)
+              ? { ResultStatus: 1, Message: "refused" }
+              : { ResultStatus: 0 },
+          })),
+        });
+
+        const result = await scriptsHandler.handleCall("cwautomate_scripts_execute", {
+          script_id: 1,
+          computer_ids: computerIds,
+          wait: false,
+        });
+        const data = JSON.parse(result.content[0].text);
+        expect(data.message).toContain(expected);
+        if (refusedIds.length === computerIds.length) {
+          expect(data.message).not.toContain("Script launched.");
+        }
+      });
+
       it("should report a clear, honest result instead of a raw connection error when waiting is interrupted", async () => {
         mockExecuteBatch.mockReset().mockRejectedValue(new TypeError("terminated"));
 
@@ -772,10 +822,10 @@ describe("Scripts Domain Handler", () => {
         expect(mockExecuteBatch).toHaveBeenCalledTimes(1);
       });
 
-      it("does not retry POST /Batch/ScriptExecute when the launch is ambiguous", async () => {
+      it("does not retry POST /Batch/ScriptSchedule when the launch is ambiguous", async () => {
         mockExecuteBatch.mockRejectedValue(
           new ConnectWiseAutomateAmbiguousRequestError(
-            "Connection interrupted during POST /cwa/api/v1/Batch/ScriptExecute. The command may or may not have been queued (script id 1, entity ids 1). The request was not retried because a retry can run it twice.",
+            "Connection interrupted during POST /cwa/api/v1/Batch/ScriptSchedule. The command may or may not have been queued (script id 1, entity ids 1). The request was not retried because a retry can run it twice.",
             { cause: new TypeError("terminated"), id: 77 }
           )
         );
