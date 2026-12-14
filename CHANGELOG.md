@@ -21,6 +21,8 @@
 
 ### Security
 
+
+- Bump vite to 8.4.3 (via lockfile refresh) to fix CVE-2026-140097 / GHSA-p4f5-76q4-ffq7 in the dev server (WYREAI-2194).
 - **HTTP MCP auth fails closed (CWE-306).** The HTTP transport used to skip `X-Gateway-S2S` when `CONDUIT_S2S_SECRET` was empty, and gateway mode fell through to `CW_AUTOMATE_*` when credential headers were missing. Startup now exits unless the secret is set to a real value (known placeholders are rejected). `MCP_ALLOW_INSECURE_DEV=1` is local-only: it logs a warning, skips the S2S check, and binds `127.0.0.1` only. A configured secret still honors `MCP_HTTP_HOST`. Gateway mode returns 401 when `X-CWA-Server`, `X-CWA-Client-ID`, `X-CWA-Username`, or `X-CWA-Password` is missing. Compose requires the secret, publishes `127.0.0.1:8080:8080`, and does not inject static vendor credentials.
 
 ### Fixed
