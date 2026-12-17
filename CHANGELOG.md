@@ -11,6 +11,7 @@
 ### Changed
 
 - **Bump `@wyre-ai/node-connectwise-automate` to 4.0.4 (WYREAI-573).** Script launches now go through the SDK's `POST /Batch/ScriptSchedule` path ([node-connectwise-automate#116](https://github.com/WYRE-AI/node-connectwise-automate/pull/116)). `cwautomate_scripts_execute` and `cwautomate_computers_run_script` build a `ScriptExecuteBatchRequest` via `buildScriptLaunchRequest` and delegate wire formatting to the SDK's `buildScriptExecuteBatchBody`. MCP tool signatures are unchanged. Requires SDK 4.0.4 on GitHub Packages (publish after node-connectwise-automate#116 merges).
+- Release images are now signed with cosign keyless signing (Sigstore, GitHub OIDC), by digest. The release workflow pin moves to `WYRE-AI/reusable-workflows@4c8ca03`, and the caller grants `actions: read` where it was missing. See "Verifying the image" in the README.
 
 ### Fixed
 
