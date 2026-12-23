@@ -1,4 +1,4 @@
-FROM node:26-alpine AS builder
+FROM node:26.15.1-alpine AS builder
 WORKDIR /app
 COPY package*.json .npmrc ./
 ARG GITHUB_TOKEN
@@ -9,7 +9,7 @@ RUN echo "@wyre-ai:registry=https://npm.pkg.github.com" > .npmrc && \
 COPY . .
 RUN npm run build && npm prune --omit=dev
 
-FROM node:26-alpine AS runner
+FROM node:26.15.1-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 RUN apk upgrade --no-cache && \
