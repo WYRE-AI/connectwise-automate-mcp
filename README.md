@@ -15,24 +15,58 @@ A Model Context Protocol (MCP) server for ConnectWise Automate with decision tre
 >    ([classic token](https://github.com/settings/tokens/new?scopes=read:packages&description=connectwise-automate-mcp%20deploy)).
 >    Any GitHub account works — you do **not** need to be a member of the
 >    `WYRE-AI` org to read its public packages.
-> 2. Add it as a build variable when prompted by the deploy flow:
->    - **Cloudflare Workers** → set a build variable named **`NODE_AUTH_TOKEN`** to your PAT
->      (Workers → Settings → Build → Variables and Secrets).
->    - **DigitalOcean App Platform** → set an encrypted env var named **`GITHUB_TOKEN`**
->      with scope **Build Time** to your PAT (the `.do/deploy.template.yaml` already declares it).
+> 2. In DigitalOcean App Platform, set the encrypted `GITHUB_TOKEN` variable to your PAT
+>    with scope **Build Time**. The `.do/deploy.template.yaml` file already declares it.
 
 [![Deploy to DO](https://www.deploytodo.com/do-btn-blue.svg)](https://cloud.digitalocean.com/apps/new?repo=https://github.com/WYRE-AI/connectwise-automate-mcp/tree/main)
-
-[![Deploy to Cloudflare Workers](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/WYRE-AI/connectwise-automate-mcp)
 
 > [!NOTE]
 > The DigitalOcean target builds the full Docker image and runs the complete MCP
 > server over HTTP — this is the recommended path for operators. Set
 > `CONDUIT_S2S_SECRET` (and the `CW_AUTOMATE_*` secrets) before the first boot;
 > HTTP mode exits if the S2S secret is missing. The template sets `AUTH_MODE=env`
-> for that single-tenant deploy. This repo has no supported Cloudflare Workers
-> target yet; prefer DigitalOcean or the prebuilt container image
-> (`ghcr.io/wyre-ai/connectwise-automate-mcp`).
+> for that single-tenant deploy.
+
+## Deployment models
+
+### Behind Conduit (supported)
+
+Conduit runs `connectwise-automate-mcp` as a container sidecar with its own
+`CONDUIT_S2S_SECRET`. The Conduit gateway signs every `/mcp` request with
+`X-Gateway-S2S`. This is the supported production path.
+Behind Conduit, `CONDUIT_S2S_SECRET` is the per-vendor key Conduit issues, not a shared master secret.
+
+### Self-hosted Node container (supported, with S2S)
+
+Set `MCP_TRANSPORT=http` and provide a real `CONDUIT_S2S_SECRET`. Use
+`AUTH_MODE=gateway` (the image default) for per-request `X-CWA-*` headers or
+`AUTH_MODE=env` for `CW_AUTOMATE_*` credentials. Both modes require a valid
+[`X-Gateway-S2S` header](#http-authentication) signed with that secret on every
+`/mcp` request.
+
+The HTTP server refuses to start with a missing or placeholder secret. For local
+development only, `MCP_ALLOW_INSECURE_DEV=1` permits an empty secret and forces
+the listener to `127.0.0.1`. Placeholders are always rejected.
+
+### Self-hosted Cloudflare Worker (not supported for production)
+
+`wrangler.json` points to `src/worker.ts`. Set `CONDUIT_S2S_SECRET` as a Worker
+secret. Every `/mcp` request except `OPTIONS` preflight requires a valid
+`X-Gateway-S2S` header signed with that secret, in both `AUTH_MODE=env` (the
+Worker default) and `AUTH_MODE=gateway`. A missing secret, a placeholder, or a secret
+shorter than 32 characters returns 503. A missing, invalid, or expired signature returns 401. For local development
+only, `MCP_ALLOW_INSECURE_DEV=1` permits an empty secret. Placeholders and short non-empty
+secrets still return 503.
+
+The Worker sends no `Access-Control-Allow-Origin` header by default. Set
+`CORS_ALLOWED_ORIGINS` to a comma-separated list of exact origins to echo a
+matching origin. With an allowlist configured, every response includes
+`Vary: Origin`. The Deploy to Cloudflare button has been
+removed because the deploy flow does not prompt for `CONDUIT_S2S_SECRET`.
+
+### Durable Objects
+
+This repo does not ship a Durable Object entry.
 
 ## Features
 
@@ -75,7 +109,7 @@ Copy [`.env.example`](.env.example) and set the variables below. The stdio trans
 | `MCP_HTTP_HOST` | No | Bind address when `MCP_TRANSPORT=http` and `CONDUIT_S2S_SECRET` is set. Defaults to `127.0.0.1`. The container image sets `0.0.0.0`. |
 | `MCP_HTTP_PORT` | No | HTTP port. Defaults to `8080`. |
 
-`/health` stays unauthenticated and does not read credentials.
+`/health` is a health check (no credentials required) and does not read credentials.
 
 ### HTTP authentication
 

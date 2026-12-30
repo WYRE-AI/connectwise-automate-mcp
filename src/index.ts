@@ -40,24 +40,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { type CWAutomateCredentials } from "./utils/client.js";
 import { createMcpServer, resolveGatewayCredentials } from "./mcp-server.js";
 import { bindServerRef, runWithServerRef } from "./utils/server-ref.js";
-import { verifyS2sHeader, S2S_HEADER } from "./s2s-verify.js";
-
-/**
- * Public example values. A copied placeholder must not verify as a real
- * secret, including when MCP_ALLOW_INSECURE_DEV=1 is set.
- */
-const KNOWN_PLACEHOLDER_SECRETS = new Set([
-  "replace-with-a-real-secret",
-  "your-s2s-secret",
-  "your-secret",
-  "changeme",
-  "change-me",
-  "placeholder",
-  "secret",
-  "example",
-  "replace-me",
-  "s2s-secret",
-]);
+import { isPlaceholderSecret, verifyS2sHeader, S2S_HEADER } from "./s2s-verify.js";
 
 const MISSING_S2S_SECRET_ERROR =
   "Refusing to start HTTP transport: CONDUIT_S2S_SECRET is empty. " +
@@ -114,7 +97,7 @@ function isLoopbackHost(host: string): boolean {
  */
 function resolveS2sSecret(): { secret: string; insecureDev: boolean } {
   const raw = (process.env.CONDUIT_S2S_SECRET ?? "").trim();
-  if (KNOWN_PLACEHOLDER_SECRETS.has(raw.toLowerCase())) {
+  if (isPlaceholderSecret(raw)) {
     console.error(PLACEHOLDER_S2S_SECRET_ERROR);
     process.exit(1);
   }
@@ -174,7 +157,12 @@ export async function startHttpTransport(): Promise<HttpServer> {
   const port = parseInt(process.env.MCP_HTTP_PORT || "8080", 10);
   const { secret: s2sSecret, insecureDev } = resolveS2sSecret();
   const host = resolveListenHost(insecureDev);
-  const isGatewayMode = process.env.AUTH_MODE === "gateway";
+  const authMode = process.env.AUTH_MODE || "env";
+  if (authMode !== "env" && authMode !== "gateway") {
+    console.error('Refusing to start HTTP transport: Invalid AUTH_MODE: expected "env" or "gateway".');
+    process.exit(1);
+  }
+  const isGatewayMode = authMode === "gateway";
 
   const httpServer = createServer(
     (req: IncomingMessage, res: ServerResponse) => {
