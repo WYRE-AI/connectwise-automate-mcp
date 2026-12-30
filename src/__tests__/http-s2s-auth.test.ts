@@ -14,7 +14,7 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { startHttpTransport } from "../index.js";
 
-const S2S_SECRET = "s2s-do-not-log-7f3a";
+const S2S_SECRET = "s2s-http-local-test-secret-do-not-log-7f3a";
 const ENV_SERVER = "https://env-must-not-be-used.example";
 const ENV_CLIENT_ID = "env-client-id-must-not-be-used";
 const ENV_USERNAME = "env-user-must-not-be-used";
@@ -153,6 +153,38 @@ beforeEach(() => {
 });
 
 describe("HTTP startup", () => {
+  it.each(["unknown", "basic"])("refuses to start with AUTH_MODE=%j", async (mode) => {
+    process.env.CONDUIT_S2S_SECRET = S2S_SECRET;
+    process.env.AUTH_MODE = mode;
+    const logs = captureStderr();
+    const exitSpy = mockExit();
+    try {
+      await expect(startHttpTransport()).rejects.toThrow("process.exit:1");
+      expect(logs.text()).toContain('Invalid AUTH_MODE: expected "env" or "gateway".');
+    } finally {
+      exitSpy.mockRestore();
+      logs.restore();
+    }
+  });
+
+  it.each([undefined, "env"])("serves signed requests with AUTH_MODE=%s", async (mode) => {
+    process.env.CONDUIT_S2S_SECRET = S2S_SECRET;
+    if (mode !== undefined) process.env.AUTH_MODE = mode;
+    const server = await listen();
+    try {
+      const response = await sendHttp({
+        port: server.port,
+        method: "POST",
+        path: "/mcp",
+        headers: mcpHeaders({ "x-gateway-s2s": mintS2sHeader(S2S_SECRET) }),
+        body: statusCall,
+      });
+      expect(response.status).toBe(200);
+    } finally {
+      await server.close();
+    }
+  });
+
   it("refuses to start when CONDUIT_S2S_SECRET is empty", async () => {
     const logs = captureStderr();
     const exitSpy = mockExit();
@@ -343,7 +375,7 @@ describe("HTTP /mcp authentication", () => {
         path: "/mcp",
         headers: mcpHeaders({
           ...credentialHeaders,
-          "x-gateway-s2s": mintS2sHeader("wrong-secret"),
+          "x-gateway-s2s": mintS2sHeader(`wrong-${S2S_SECRET}`),
         }),
         body: statusCall,
       });

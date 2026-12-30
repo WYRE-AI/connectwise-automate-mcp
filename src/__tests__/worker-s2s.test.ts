@@ -32,7 +32,7 @@ function post(env: Env, signature?: string, requestOrigin = origin) {
 }
 
 describe("Worker gateway signing", () => {
-  it.each([undefined, "env", "gateway"])(
+  it.each([undefined, "env", "gateway", "unknown"])(
     "refuses a missing secret before creating the server with AUTH_MODE=%s",
     async (mode) => {
       const create = vi.spyOn(mcpServer, "createMcpServer");
@@ -56,12 +56,50 @@ describe("Worker gateway signing", () => {
     expect(placeholder.status).toBe(503);
   });
 
+  it.each([undefined, "1"])("rejects a 31-character secret with dev flag %s", async (flag) => {
+    const key = "a".repeat(31);
+    const res = await post({ CONDUIT_S2S_SECRET: key, MCP_ALLOW_INSECURE_DEV: flag }, sign(key));
+    expect(res.status).toBe(503);
+  });
+
+  it.each([undefined, "", "env"])("accepts a signed 32-character key with AUTH_MODE=%s", async (mode) => {
+    const key = "a".repeat(32);
+    const res = await post({ CONDUIT_S2S_SECRET: key, AUTH_MODE: mode }, sign(key));
+    expect(res.status).toBe(200);
+  });
+
+  it("rejects an unknown AUTH_MODE after verifying the signature", async () => {
+    const res = await post({ ...configured, AUTH_MODE: "unknown" }, sign());
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'Invalid AUTH_MODE: expected "env" or "gateway".' });
+  });
+
+  it("serves a signed gateway request with credential headers", async () => {
+    const res = await worker.fetch(
+      new Request("https://worker.local/mcp", {
+        method: "POST",
+        headers: {
+          Accept: "application/json, text/event-stream",
+          "Content-Type": "application/json",
+          "X-Gateway-S2S": sign(),
+          "X-CWA-Server": "https://tenant.example",
+          "X-CWA-Client-ID": "client",
+          "X-CWA-Username": "user",
+          "X-CWA-Password": "pass",
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+      }),
+      { ...configured, AUTH_MODE: "gateway" }
+    );
+    expect(res.status).toBe(200);
+  });
+
   it.each(["GET", "DELETE"])("requires a signature on %s requests", async (method) => {
     const request = new Request("https://worker.local/mcp", { method });
     expect((await worker.fetch(request, configured)).status).toBe(401);
   });
 
-  it.each([undefined, "env", "gateway"])("checks signing first with AUTH_MODE=%s", async (mode) => {
+  it.each([undefined, "env", "gateway", "unknown"])("checks signing first with AUTH_MODE=%s", async (mode) => {
     const res = await post({ ...configured, AUTH_MODE: mode, MCP_ALLOW_INSECURE_DEV: "1" });
     expect(res.status).toBe(401);
     expect(await res.json()).toEqual({
@@ -70,7 +108,7 @@ describe("Worker gateway signing", () => {
   });
 
   it("refuses wrong and expired signatures", async () => {
-    expect((await post(configured, sign("wrong-key"))).status).toBe(401);
+    expect((await post(configured, sign(`wrong-${secret}`))).status).toBe(401);
     const expired = sign(secret, Math.floor(Date.now() / 1000) - 301);
     expect((await post(configured, expired)).status).toBe(401);
   });
@@ -106,8 +144,17 @@ describe("Worker CORS", () => {
     }
   );
 
+  it("varies by Origin even when the request omits Origin", async () => {
+    const res = await worker.fetch(new Request("https://worker.local/health"), {
+      CORS_ALLOWED_ORIGINS: origin,
+    });
+    expect(res.headers.get(allowOrigin)).toBeNull();
+    expect(res.headers.get("Vary")).toBe("Origin");
+  });
+
   it.each(["https://client.example.other", "*"])("does not echo %s", async (value) => {
     const res = await post({ CORS_ALLOWED_ORIGINS: `${origin}, *` }, undefined, value);
     expect(res.headers.get(allowOrigin)).toBeNull();
+    expect(res.headers.get("Vary")).toBe("Origin");
   });
 });

@@ -31,7 +31,7 @@ import { startHttpTransport } from '../index.js';
 const TEST_HOST = '127.0.0.1';
 const TEST_PORT = 47531;
 const TEST_S2S_SECRET = 'test-s2s-guard-ordering-secret-do-not-use-in-prod';
-const WRONG_S2S_SECRET = 'wrong-secret-must-not-verify';
+const WRONG_S2S_SECRET = 'wrong-test-signing-secret-must-not-verify';
 const CWA_TEST_SERVER = 'https://cwa-test.invalid.example';
 
 function mintS2sHeader(secret: string, unixSeconds: number): string {

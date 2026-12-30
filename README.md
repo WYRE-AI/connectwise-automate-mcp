@@ -34,6 +34,7 @@ A Model Context Protocol (MCP) server for ConnectWise Automate with decision tre
 Conduit runs `connectwise-automate-mcp` as a container sidecar with its own
 `CONDUIT_S2S_SECRET`. The Conduit gateway signs every `/mcp` request with
 `X-Gateway-S2S`. This is the supported production path.
+Behind Conduit, `CONDUIT_S2S_SECRET` is the per-vendor key Conduit issues, not a shared master secret.
 
 ### Self-hosted Node container (supported, with S2S)
 
@@ -52,14 +53,15 @@ the listener to `127.0.0.1`. Placeholders are always rejected.
 `wrangler.json` points to `src/worker.ts`. Set `CONDUIT_S2S_SECRET` as a Worker
 secret. Every `/mcp` request except `OPTIONS` preflight requires a valid
 `X-Gateway-S2S` header signed with that secret, in both `AUTH_MODE=env` (the
-Worker default) and `AUTH_MODE=gateway`. A missing or placeholder secret returns
-503. A missing, invalid, or expired signature returns 401. For local development
-only, `MCP_ALLOW_INSECURE_DEV=1` permits an empty secret. Placeholders still
-return 503.
+Worker default) and `AUTH_MODE=gateway`. A missing secret, a placeholder, or a secret
+shorter than 32 characters returns 503. A missing, invalid, or expired signature returns 401. For local development
+only, `MCP_ALLOW_INSECURE_DEV=1` permits an empty secret. Placeholders and short non-empty
+secrets still return 503.
 
 The Worker sends no `Access-Control-Allow-Origin` header by default. Set
 `CORS_ALLOWED_ORIGINS` to a comma-separated list of exact origins to echo a
-matching origin with `Vary: Origin`. The Deploy to Cloudflare button has been
+matching origin. With an allowlist configured, every response includes
+`Vary: Origin`. The Deploy to Cloudflare button has been
 removed because the deploy flow does not prompt for `CONDUIT_S2S_SECRET`.
 
 ### Durable Objects
@@ -107,7 +109,7 @@ Copy [`.env.example`](.env.example) and set the variables below. The stdio trans
 | `MCP_HTTP_HOST` | No | Bind address when `MCP_TRANSPORT=http` and `CONDUIT_S2S_SECRET` is set. Defaults to `127.0.0.1`. The container image sets `0.0.0.0`. |
 | `MCP_HTTP_PORT` | No | HTTP port. Defaults to `8080`. |
 
-`/health` stays unauthenticated and does not read credentials.
+`/health` is a health check (no credentials required) and does not read credentials.
 
 ### HTTP authentication
 
